@@ -1,11 +1,13 @@
+import 'dart:convert';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
-import 'dart:convert';
+import 'package:timezone/timezone.dart' as tz;
 
+// File screen dan model punyaku
 import '../models/task_model.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
@@ -19,18 +21,23 @@ class MainNavigation extends StatefulWidget {
 }
 
 class _MainNavigationState extends State<MainNavigation> {
+  // Variabel state buat nyimpen data sementara
   int _selectedIndex = 0;
   List<Task> _tasks = [];
   bool _isLoading = false;
+  String _lastSyncText = "Belum pernah sinkronisasi";
 
+  // Setup plugin notifikasi lokal
   final FlutterLocalNotificationsPlugin flutterNotifications =
       FlutterLocalNotificationsPlugin();
 
   @override
   void initState() {
     super.initState();
+    // Jalanin ini pertama kali pas aplikasi dibuka
     _initSystem();
     _loadTasks();
+    _loadLastSyncTime();
   }
 
   Future<void> _initSystem() async {
@@ -38,9 +45,11 @@ class _MainNavigationState extends State<MainNavigation> {
     _initTimezone();
   }
 
+  // Bikin channel notif dan minta izin ke user (wajib buat Android baru)
   Future<void> _initNotification() async {
     const androidInit = AndroidInitializationSettings('app_logo');
     const settings = InitializationSettings(android: androidInit);
+
     await flutterNotifications.initialize(settings);
 
     final androidPlugin = flutterNotifications
@@ -62,14 +71,17 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
+  // Kunci zona waktu ke WIB biar alarm gak ngaco
   void _initTimezone() {
     tzdata.initializeTimeZones();
     tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
   }
 
+  // Ambil data task dari memori HP (Offline-first)
   Future<void> _loadTasks() async {
     final prefs = await SharedPreferences.getInstance();
     final String? tasksJson = prefs.getString('tasks_data');
+
     if (tasksJson != null) {
       final List<dynamic> decoded = json.decode(tasksJson);
       setState(() {
@@ -78,18 +90,50 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
+  // Cek kapan terakhir kali aku mencet tombol sync
+  Future<void> _loadLastSyncTime() async {
+    final prefs = await SharedPreferences.getInstance();
+    final String? lastSyncIso = prefs.getString('last_sync_time');
+
+    if (lastSyncIso != null) {
+      final DateTime lastSyncDate = DateTime.parse(lastSyncIso);
+      setState(() {
+        _lastSyncText = _hitungSelisihWaktu(lastSyncDate);
+      });
+    }
+  }
+
+  // Konversi selisih waktu biar tampilannya "X menit/jam yang lalu" di dashboard
+  String _hitungSelisihWaktu(DateTime waktuSync) {
+    final diff = DateTime.now().difference(waktuSync);
+
+    if (diff.inMinutes < 1) {
+      return "Baru saja di-sync";
+    } else if (diff.inMinutes < 60) {
+      return "Di-sync ${diff.inMinutes} menit lalu";
+    } else if (diff.inHours < 24) {
+      return "Di-sync ${diff.inHours} jam lalu";
+    } else {
+      return "Di-sync ${diff.inDays} hari lalu";
+    }
+  }
+
+  // Simpan list task terbaru ke lokal
   Future<void> _saveTasks() async {
     final prefs = await SharedPreferences.getInstance();
-    final String encoded =
-        json.encode(_tasks.map((t) => t.toJson()).toList());
+    final String encoded = json.encode(_tasks.map((t) => t.toJson()).toList());
+
     await prefs.setString('tasks_data', encoded);
   }
 
+  // FUNGSI UTAMA: Tarik data dari link ICS Moodle
   Future<void> _syncData() async {
     setState(() => _isLoading = true);
+
     final prefs = await SharedPreferences.getInstance();
     final url = prefs.getString('user_url') ?? '';
 
+    // Stop kalau user belum input link ICS
     if (url.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -101,42 +145,44 @@ class _MainNavigationState extends State<MainNavigation> {
 
     try {
       final response = await http.get(Uri.parse(url));
+
       if (response.statusCode == 200) {
         final lines = response.body.split('\n');
         List<Task> newTasks = [];
         String currentTitle = '';
         String currentDesc = '';
 
+        // Parsing file .ics manual baris demi baris
         for (var line in lines) {
           String cleanLine = line.trim();
+
           if (cleanLine.startsWith('SUMMARY:')) {
             currentTitle = cleanLine.replaceFirst('SUMMARY:', '').trim();
           } else if (cleanLine.startsWith('DESCRIPTION:')) {
-            currentDesc =
-                cleanLine.replaceFirst('DESCRIPTION:', '').trim();
+            currentDesc = cleanLine.replaceFirst('DESCRIPTION:', '').trim();
           } else if (cleanLine.startsWith('DTSTART:')) {
-            final dateStr =
-                cleanLine.replaceFirst('DTSTART:', '').trim();
+            // Potong string tanggal dan konversi ke DateTime
+            final dateStr = cleanLine.replaceFirst('DTSTART:', '').trim();
             final year = int.parse(dateStr.substring(0, 4));
             final month = int.parse(dateStr.substring(4, 6));
             final day = int.parse(dateStr.substring(6, 8));
             final hour = int.parse(dateStr.substring(9, 11));
             final minute = int.parse(dateStr.substring(11, 13));
-
             final deadline = DateTime(year, month, day, hour, minute);
 
+            // Cek duplikat, jangan sampai task yang sama masuk 2 kali
             if (!_tasks.any((t) =>
                 t.title == currentTitle &&
-                t.date.toIso8601String() ==
-                    deadline.toIso8601String())) {
-              newTasks.add(Task(
-                id: (DateTime.now().millisecondsSinceEpoch +
-                        newTasks.length)
-                    .toString(),
-                title: currentTitle,
-                description: currentDesc,
-                date: deadline,
-              ));
+                t.date.toIso8601String() == deadline.toIso8601String())) {
+              newTasks.add(
+                Task(
+                  id: (DateTime.now().millisecondsSinceEpoch + newTasks.length)
+                      .toString(),
+                  title: currentTitle,
+                  description: currentDesc,
+                  date: deadline,
+                ),
+              );
             }
           }
         }
@@ -145,11 +191,19 @@ class _MainNavigationState extends State<MainNavigation> {
         await _saveTasks();
         await _rescheduleNotifs();
 
+        // Catat jam sekarang sebagai waktu sync terakhir
+        final waktuSekarang = DateTime.now();
+        await prefs.setString(
+            'last_sync_time', waktuSekarang.toIso8601String());
+
+        setState(() {
+          _lastSyncText = _hitungSelisihWaktu(waktuSekarang);
+        });
+
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content:
-                Text("Sync berhasil! ${newTasks.length} tugas baru."),
+            content: Text("Sync berhasil! ${newTasks.length} tugas baru."),
             backgroundColor: const Color(0xFF102A43),
           ),
         );
@@ -161,9 +215,11 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
+  // Atur ulang jadwal semua alarm
   Future<void> _rescheduleNotifs() async {
-    await flutterNotifications.cancelAll();
+    await flutterNotifications.cancelAll(); // Reset alarm lama biar gak tumpang tindih
 
+    // Test notif nyala 10 detik habis sync (Bisa aku hapus nanti)
     await _createNotification(
       1,
       "✅ Sistem Pengingat Aktif!",
@@ -171,7 +227,9 @@ class _MainNavigationState extends State<MainNavigation> {
       DateTime.now().add(const Duration(seconds: 10)),
     );
 
+    // Filter task yang belum kelar aja buat dipasangin alarm
     final taskValid = _tasks.where((t) => !t.isDone).toList();
+
     if (taskValid.isEmpty) return;
 
     final DateTime sekarang = DateTime.now();
@@ -179,10 +237,10 @@ class _MainNavigationState extends State<MainNavigation> {
 
     for (int i = 0; i < taskValid.length; i++) {
       final task = taskValid[i];
+      // Bikin ID notif unik, dikali 3 karena tiap task punya 3 jadwal alarm
       final int baseId = (i * 3) + 10;
 
-      final DateTime timeH24 =
-          task.date.subtract(const Duration(hours: 24));
+      final DateTime timeH24 = task.date.subtract(const Duration(hours: 24));
       if (timeH24.isAfter(sekarang)) {
         await _createNotification(
           baseId,
@@ -193,8 +251,7 @@ class _MainNavigationState extends State<MainNavigation> {
         scheduledCount++;
       }
 
-      final DateTime timeH12 =
-          task.date.subtract(const Duration(hours: 12));
+      final DateTime timeH12 = task.date.subtract(const Duration(hours: 12));
       if (timeH12.isAfter(sekarang)) {
         await _createNotification(
           baseId + 1,
@@ -205,8 +262,7 @@ class _MainNavigationState extends State<MainNavigation> {
         scheduledCount++;
       }
 
-      final DateTime timeH3 =
-          task.date.subtract(const Duration(hours: 3));
+      final DateTime timeH3 = task.date.subtract(const Duration(hours: 3));
       if (timeH3.isAfter(sekarang)) {
         await _createNotification(
           baseId + 2,
@@ -221,14 +277,14 @@ class _MainNavigationState extends State<MainNavigation> {
     debugPrint("TOTAL NOTIF: $scheduledCount");
   }
 
+  // Settingan bawaan dari package notif biar notifnya muncul pop-up di atas layar
   Future<void> _createNotification(
     int id,
     String title,
     String body,
     DateTime scheduledTime,
   ) async {
-    final tz.TZDateTime tzTime =
-        tz.TZDateTime.from(scheduledTime, tz.local);
+    final tz.TZDateTime tzTime = tz.TZDateTime.from(scheduledTime, tz.local);
 
     await flutterNotifications.zonedSchedule(
       id,
@@ -255,7 +311,9 @@ class _MainNavigationState extends State<MainNavigation> {
     );
   }
 
-  void _handleUpdate(String id, bool status) {
+  // FUNGSI PAS CHECKBOX DICENTANG
+  void _handleUpdate(String id, bool status) async {
+    // 1. Update status task lokal (Biar tetep lancar walau offline)
     setState(() {
       final index = _tasks.indexWhere((t) => t.id == id);
       if (index != -1) {
@@ -264,14 +322,41 @@ class _MainNavigationState extends State<MainNavigation> {
         _rescheduleNotifs();
       }
     });
+
+    // 2. Smart Auto-Sync (Tameng pas ditanya dosen "Gimana kalau user lupa sync?")
+    try {
+      List<ConnectivityResult> hasilKoneksi =
+          await (Connectivity().checkConnectivity());
+
+      // Kalau ada internet, diam-diam jalanin sync di background
+      if (!hasilKoneksi.contains(ConnectivityResult.none)) {
+        debugPrint("Koneksi Aktif: Menjalankan Smart Auto-Sync...");
+        await _syncData();
+      } else {
+        // Kalau lagi offline, biarin aja update lokal gak usah keluarin error
+        debugPrint(
+            "Perangkat Luring: Lewati Auto-Sync, data sukses diperbarui secara lokal.");
+      }
+    } catch (e) {
+      debugPrint("Sistem mengabaikan sinkronisasi latar belakang karena: $e");
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final List<Widget> screens = [
-      DashboardScreen(tasks: _tasks, onUpdate: _handleUpdate),
-      HistoryScreen(tasks: _tasks, onUpdate: _handleUpdate),
-      ProfileScreen(tasks: _tasks),
+      DashboardScreen(
+        tasks: _tasks,
+        onUpdate: _handleUpdate,
+        lastSyncText: _lastSyncText,
+      ),
+      HistoryScreen(
+        tasks: _tasks,
+        onUpdate: _handleUpdate,
+      ),
+      ProfileScreen(
+        tasks: _tasks,
+      ),
     ];
 
     return Scaffold(
@@ -279,7 +364,9 @@ class _MainNavigationState extends State<MainNavigation> {
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(
-                  color: Color(0xFF102A43)))
+                color: Color(0xFF102A43),
+              ),
+            )
           : screens[_selectedIndex],
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
@@ -290,7 +377,7 @@ class _MainNavigationState extends State<MainNavigation> {
         child: BottomNavigationBar(
           currentIndex: _selectedIndex,
           onTap: (i) {
-            // Index 3 adalah tombol Sync (paling kanan)
+            // Index 3 itu khusus tombol sync, jangan diubah halamannya
             if (i == 3) {
               _syncData();
             } else {
@@ -305,25 +392,21 @@ class _MainNavigationState extends State<MainNavigation> {
           unselectedLabelStyle: const TextStyle(fontSize: 10),
           elevation: 0,
           items: [
-            // Kalender (index 0 → screen 0)
             const BottomNavigationBarItem(
               icon: Icon(Icons.calendar_month_outlined),
               activeIcon: Icon(Icons.calendar_month),
               label: 'Kalender',
             ),
-            // Riwayat (index 1 → screen 1)
             const BottomNavigationBarItem(
               icon: Icon(Icons.history_outlined),
               activeIcon: Icon(Icons.history),
               label: 'Riwayat',
             ),
-            // Profil (index 2 → screen 2)
             const BottomNavigationBarItem(
               icon: Icon(Icons.person_outline),
               activeIcon: Icon(Icons.person),
               label: 'Profil',
             ),
-            // Sync (index 3 → panggil _syncData)
             BottomNavigationBarItem(
               icon: Container(
                 width: 44,
@@ -332,8 +415,7 @@ class _MainNavigationState extends State<MainNavigation> {
                   color: const Color(0xFF102A43),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: const Icon(Icons.sync,
-                    color: Colors.white, size: 22),
+                child: const Icon(Icons.sync, color: Colors.white, size: 22),
               ),
               label: 'Sync',
             ),

@@ -13,6 +13,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  // Variabel buat nampung data diriku
   String _userName = '';
   String _userUrl = '';
 
@@ -23,9 +24,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProfileData();
+    _loadProfileData(); // Ambil data pas buka tab profil
   }
 
+  // Fungsi baca NAMA DAN LINK moodle dari memori HP
   Future<void> _loadProfileData() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
@@ -34,32 +36,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  // LOG OUT BUTTON
   void _handleLogout() async {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
           backgroundColor: _surface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text("Konfirmasi Keluar",
-              style: TextStyle(color: _primary, fontWeight: FontWeight.w600)),
-          content: const Text("Apakah kamu yakin ingin keluar dan menghapus data sesi?",
-              style: TextStyle(color: Color(0xFF486581))),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            "Konfirmasi Keluar",
+            style: TextStyle(color: _primary, fontWeight: FontWeight.w600),
+          ),
+          content: const Text(
+            "Apakah kamu yakin ingin keluar dan menghapus data sesi?",
+            style: TextStyle(color: Color(0xFF486581)),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text("Batal", style: TextStyle(color: Color(0xFF829AB1))),
+              child: const Text(
+                "Batal",
+                style: TextStyle(color: Color(0xFF829AB1)),
+              ),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFC62828),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               onPressed: () async {
+                // HAPUS SEMUA DATA SAAT LOG OUT
                 final prefs = await SharedPreferences.getInstance();
                 await prefs.clear();
 
-                if (!mounted) return; // Mengamankan penggunaan BuildContext secara asinkron
+                if (!mounted) return; // Amanin widget
+                
+                // BACK TO LOGIN
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -76,6 +93,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    //HITUNG summary stat buat kartu di tengah
     final totalSelesai = widget.tasks.where((t) => t.isDone).length;
     final totalAktif = widget.tasks.where((t) => !t.isDone).length;
 
@@ -83,8 +101,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
         backgroundColor: const Color(0xFFF8F9FA),
-        title: const Text("Profil Pengguna",
-            style: TextStyle(color: _primary, fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text(
+          "Profil Pengguna",
+          style: TextStyle(
+            color: _primary,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: _border),
@@ -106,7 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: _primary.withAlpha(51), // Pengganti dengan withAlpha agar tidak deprecated
+                          color: _primary.withAlpha(51),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         )
@@ -117,9 +141,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 16),
                   Text(
                     _userName,
-                    textAlign: TextAlign.center, // FIX: Mengubah CenterTextAlign menjadi TextAlign
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w600, color: _primary),
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: _primary,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   const Text(
@@ -144,21 +171,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   Column(
                     children: [
-                      const Text("TUGAS AKTIF",
-                          style: TextStyle(fontSize: 11, color: Color(0xFF829AB1), letterSpacing: 1)),
+                      const Text(
+                        "TUGAS AKTIF",
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF829AB1),
+                          letterSpacing: 1,
+                        ),
+                      ),
                       const SizedBox(height: 6),
-                      Text("$totalAktif",
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: _primary)),
+                      Text(
+                        "$totalAktif",
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                          color: _primary,
+                        ),
+                      ),
                     ],
                   ),
                   Container(width: 1, height: 30, color: _border),
                   Column(
                     children: [
-                      const Text("TELAH SELESAI",
-                          style: TextStyle(fontSize: 11, color: Color(0xFF829AB1), letterSpacing: 1)),
+                      const Text(
+                        "TELAH SELESAI",
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF829AB1),
+                          letterSpacing: 1,
+                        ),
+                      ),
                       const SizedBox(height: 6),
-                      Text("$totalSelesai",
-                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: Color(0xFF2E7D32))),
+                      Text(
+                        "$totalSelesai",
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF2E7D32),
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -182,14 +233,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       Icon(Icons.link, size: 18, color: _primary),
                       SizedBox(width: 8),
-                      Text("Tautan Sinkronisasi Moodle",
-                          style: TextStyle(fontWeight: FontWeight.w600, color: _primary, fontSize: 13)),
+                      Text(
+                        "Tautan Sinkronisasi Moodle",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _primary,
+                          fontSize: 13,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
                     _userUrl.isEmpty ? 'Tautan belum diatur' : _userUrl,
-                    style: const TextStyle(color: Color(0xFF486581), fontSize: 12, height: 1.4),
+                    style: const TextStyle(
+                      color: Color(0xFF486581),
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
                   ),
                 ],
               ),
@@ -205,14 +266,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   foregroundColor: const Color(0xFFD32F2F),
                   side: const BorderSide(color: Color(0xFFFFCDD2), width: 1.5),
                   backgroundColor: const Color(0xFFFFEBEE),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   elevation: 0,
                 ),
                 icon: const Icon(Icons.logout, size: 18),
                 onPressed: _handleLogout,
                 label: const Text(
                   "KELUAR DARI APLIKASI",
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0.5),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    letterSpacing: 0.5,
+                  ),
                 ),
               ),
             ),
